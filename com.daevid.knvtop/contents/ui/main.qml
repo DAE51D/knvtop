@@ -34,6 +34,11 @@ PlasmoidItem {
     property var sglang: []
     property var tgi: []
     property var flm: []
+    property var lemonade: []
+    property var other: []
+    // Engine keys this widget does not know yet (a future daemon adding one):
+    // key -> entry list. Rendered as grey generic cards, never dropped.
+    property var extraEngines: ({})
     property var ollamaModels: []
     property var gpuProcs: []
     property string currentUser: ""
@@ -83,6 +88,15 @@ PlasmoidItem {
         layer(root.sglang.filter(function(s) { return s.model }), "sglang")
         layer(root.tgi.filter(function(t) { return t.model }), "tgi")
         layer(root.flm.filter(function(f) { return f.model }), "flm")
+        // Lemonade: the lemond gateway card and its backend children carry a
+        // backend name instead of a model file, so no model filter here.
+        layer(root.lemonade, "lemonade")
+        layer(root.other.filter(function(o) { return o.model }), "other")
+        // Unknown engine keys pass through with the raw key as their kind.
+        var extraKinds = Object.keys(root.extraEngines)
+        for (var x = 0; x < extraKinds.length; x++) {
+            layer(root.extraEngines[extraKinds[x]], extraKinds[x])
+        }
         var out = []
         for (var pid in byPid) out.push(byPid[pid])
         return out
@@ -181,7 +195,19 @@ PlasmoidItem {
             sglang = s.llm.sglang || [];
             tgi = s.llm.tgi || [];
             flm = s.llm.flm || [];
+            lemonade = s.llm.lemonade || [];
+            other = s.llm.other || [];
             ollamaModels = s.llm.ollama_models || [];
+            // Collect engine keys this widget does not know yet instead of
+            // dropping them (they render as grey cards via unifiedProcs).
+            var known = ["llama", "ollama", "vllm", "sglang", "tgi", "flm",
+                         "lemonade", "other", "ollama_models"];
+            var extra = {};
+            for (var key in s.llm) {
+                if (known.indexOf(key) === -1 && Array.isArray(s.llm[key]))
+                    extra[key] = s.llm[key];
+            }
+            extraEngines = extra;
         }
         gpuProcs = s.gpu_procs || [];
         if (s.current_user) currentUser = s.current_user;
@@ -669,7 +695,13 @@ PlasmoidItem {
                                   : modelData.kind === "sglang" ? "#3ddc84"
                                   : modelData.kind === "tgi" ? "#ff8c42"
                                   : modelData.kind === "flm" ? "#ec60a0"
-                                  : Kirigami.Theme.positiveTextColor
+                                  : modelData.kind === "lemonade" ? "#d8e34b"
+                                  // Every other engine kind (other, and any
+                                  // unknown key from a future daemon) is grey;
+                                  // only plain GPU processes (kind null) keep
+                                  // the theme color.
+                                  : modelData.kind === null ? Kirigami.Theme.positiveTextColor
+                                  : "#9aa0a6"
                         // pid/port/model filename are already in the gray
                         // cmdline/flags text below for llama/vllm, so
                         // they're dropped from the bold title there; pid
@@ -686,7 +718,13 @@ PlasmoidItem {
                                     ? "Hugging Face TGI" + (modelData.model ? "  [" + modelData.model + "]" : "")
                               : modelData.kind === "flm"
                                     ? "FastFlowLM" + (modelData.model ? "  [" + modelData.model + "]" : "")
-                              : modelData.name
+                              : modelData.kind === "lemonade"
+                                    ? "Lemonade" + (modelData.backend || modelData.model || modelData.name
+                                        ? "  [" + (modelData.backend || modelData.model || modelData.name) + "]"
+                                        : "")
+                              : modelData.kind === "other"
+                                    ? "Other AI" + (modelData.model ? "  [" + modelData.model + "]" : "")
+                              : modelData.name || modelData.kind
                         pid: modelData.pid
                         // Show the kill button if we have passwordless sudo
                         // (can kill any user's process), or if this process
@@ -716,6 +754,7 @@ PlasmoidItem {
                                         + "   pid: " + modelData.pid
                                    : modelData.kind === "ollama" || modelData.kind === "vllm"
                                       || modelData.kind === "sglang" || modelData.kind === "tgi" || modelData.kind === "flm"
+                                      || modelData.kind === "lemonade" || modelData.kind === "other"
                                       ? "user: " + (modelData.user || "N/A")
                                         + root.deviceTag(modelData)
                                         + "   pid: " + modelData.pid

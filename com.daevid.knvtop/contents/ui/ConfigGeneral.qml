@@ -48,7 +48,7 @@ KCM.SimpleKCM {
                     if (procs[i].user) seen[procs[i].user] = true
                 }
                 var llm = s.llm || {}
-                ["llama", "ollama", "vllm", "sglang", "tgi", "flm"].forEach(function(kind) {
+                ["llama", "ollama", "vllm", "sglang", "tgi", "flm", "lemonade", "other"].forEach(function(kind) {
                     (llm[kind] || []).forEach(function(e) {
                         if (e.user) seen[e.user] = true
                     })
