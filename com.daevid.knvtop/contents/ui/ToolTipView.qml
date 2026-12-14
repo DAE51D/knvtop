@@ -22,9 +22,9 @@ Item {
     readonly property color dimColor: "#8d949c"
     readonly property color trackColor: "#272d34"
 
-    function mb(v) {
+    function mb(v, digits) {
         if (v === null || v === undefined) return "N/A";
-        return (v / 1024).toFixed(1);
+        return (v / 1024).toFixed(digits === undefined ? 1 : digits);
     }
 
     function gib(v) {
@@ -139,7 +139,7 @@ Item {
                 ratio: (tip.gpu.mem_used !== null && tip.gpu.mem_total) ? tip.gpu.mem_used / tip.gpu.mem_total : 0
                 value: (tip.gpu.mem_used !== null && tip.gpu.mem_total)
                        ? tip.fmt(tip.gpu.mem_used * 100 / tip.gpu.mem_total, "%") : "N/A"
-                detail: tip.mb(tip.gpu.mem_used) + " / " + tip.mb(tip.gpu.mem_total) + " GiB"
+                detail: tip.mb(tip.gpu.mem_used, 3) + " / " + tip.mb(tip.gpu.mem_total) + " GiB"
             }
             MetricRow {
                 label: "TMP"; accent: "#b07fe8"

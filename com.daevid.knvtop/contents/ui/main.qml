@@ -619,7 +619,7 @@ PlasmoidItem {
                     Text {
                         textFormat: Text.StyledText
                         text: "GTT " + (root.gpu.mem_used !== null && root.gpu.mem_total
-                              ? "<b>" + (root.gpu.mem_used / 1024).toFixed(1) + "</b> GiB/"
+                              ? "<b>" + (root.gpu.mem_used / 1024).toFixed(3) + "</b> GiB/"
                                 + (root.gpu.mem_total / 1024).toFixed(1) + " GiB"
                               : "N/A")
                         color: root.mutedTextColor; font.pointSize: 8
