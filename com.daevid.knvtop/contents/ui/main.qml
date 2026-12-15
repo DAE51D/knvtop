@@ -113,13 +113,14 @@ PlasmoidItem {
 
     // One "   label: value" segment of the task-card subtitle, from the
     // daemon-parsed task.flags dict (canonical keys: ctx-size, parallel,
-    // n-gpu-layers, plus every other flag's literal argv spelling). Absent
-    // or valueless flags render nothing / "on" respectively. `t` is one
-    // schema-2 task card.
+    // n-gpu-layers, plus every other flag's literal argv spelling). An absent
+    // flag renders nothing; a valueless flag (daemon null) renders "on"; an
+    // explicit empty value (daemon "") renders the value as-is (empty), not
+    // "on" -- they are distinct configurations. `t` is one schema-2 task card.
     function flagText(t, key, label) {
         var v = (t.task.flags || {})[key];
         if (v === undefined) return "";
-        if (v === null || v === "") return "   " + label + ": on";
+        if (v === null) return "   " + label + ": on";
         return "   " + label + ": " + v;
     }
 

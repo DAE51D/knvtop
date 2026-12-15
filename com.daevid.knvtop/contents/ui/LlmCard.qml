@@ -158,8 +158,12 @@ Rectangle {
                         font.family: "monospace"
                     }
                     Text {
-                        text: (modelData.value === null || modelData.value === undefined
-                               || modelData.value === "") ? "on" : modelData.value
+                        // Only a valueless flag (daemon emits null) renders "on".
+                        // An explicit empty value (--chat-template=) is preserved
+                        // by the daemon as "" and is a real, distinct configuration,
+                        // so it renders as an empty value, not "on".
+                        text: (modelData.value === null || modelData.value === undefined)
+                              ? "on" : modelData.value
                         color: "#c8ccd2"
                         font.pointSize: 7
                         font.family: "monospace"
