@@ -11,12 +11,28 @@ Item {
                           temp: null, power_w: null })
     property var sys: ({ ram_used: 0, ram_total: 0, cpu: null, load1: 0 })
     property var npu: null   // null on hosts without an NPU: no NPU row at all
-    property var llama: []
-    property var flm: []
+    // Schema-2 task cards (the daemon decides category/title/color). The
+    // tooltip shows an engine-agnostic count of LLM tasks and of GPU tasks --
+    // no per-engine buckets (the client holds no classification logic).
+    property var tasks: []
     property var ollamaModels: []
 
     readonly property bool hasNpu: !!(npu && npu.present)
     readonly property bool npuReadable: hasNpu && !!npu.readable
+
+    // Count of schema-2 cards by category (daemon-decided), for the header.
+    readonly property int llmTaskCount: {
+        var n = 0
+        for (var i = 0; i < (tasks || []).length; i++)
+            if (tasks[i].task && tasks[i].task.category === "llm") n++
+        return n
+    }
+    readonly property int gpuTaskCount: {
+        var n = 0
+        for (var i = 0; i < (tasks || []).length; i++)
+            if (tasks[i].task && tasks[i].task.category === "gpu") n++
+        return n
+    }
 
     readonly property color textColor: "#e6e9ed"
     readonly property color dimColor: "#8d949c"
@@ -115,15 +131,15 @@ Item {
                     Layout.fillWidth: true
                 }
                 Text {
-                    visible: tip.llama.length > 0
-                    text: tip.llama.length + " llama.cpp"
+                    visible: tip.llmTaskCount > 0
+                    text: tip.llmTaskCount + " LLM"
                     color: "#4d9fff"
                     font.pointSize: 8
                 }
                 Text {
-                    visible: tip.flm.length > 0
-                    text: tip.flm.length + " FastFlowLM"
-                    color: "#ec60a0"
+                    visible: tip.gpuTaskCount > 0
+                    text: tip.gpuTaskCount + " GPU"
+                    color: "#3ddc84"
                     font.pointSize: 8
                 }
             }

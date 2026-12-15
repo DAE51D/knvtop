@@ -37,35 +37,30 @@ Rectangle {
     property var vramKb: null
     property var cpuPct: null
     property var hostMemKb: null
+    // The daemon-parsed task.flags dict (canonical keys like ctx-size /
+    // parallel / n-gpu-layers plus each other flag's literal argv spelling).
+    // The client renders it directly -- no argv re-parsing (the daemon owns
+    // flag canonicalization). A valueless flag (--flash-attn) carries null.
+    property var flags: ({})
 
     function fmtPct(v) { return (v === null || v === undefined) ? "N/A" : v.toFixed(0) + "%" }
     function fmtMiB(kb) { return (kb === null || kb === undefined) ? "N/A" : (kb / 1024).toFixed(0) + " MiB" }
-    // Raw argv (not the flattened cmdline string) so each flag can be
-    // paired with its own value unambiguously -- a value containing spaces
-    // (e.g. a JSON flag argument) is one argv element but can't be
-    // re-split correctly out of a joined string. argv[0] (the binary path)
-    // is skipped.
+    // Raw argv is no longer parsed here (the daemon owns flag canonicalization
+    // via task.flags); it is kept only to decide the cmdline fallback: show the
+    // flag table when the daemon supplied flags, else the raw cmdline text.
     property var argv: []
 
-    // A token starting with "-" that isn't a bare negative number (e.g.
-    // "-0.5") is a flag name; the next token is its value unless that next
-    // token is itself a flag, in which case this one is a boolean switch.
-    readonly property var flags: {
+    // The daemon-parsed task.flags dict as a sorted [{key, value}] list for the
+    // Repeater. Sorted here for stable display only -- the daemon decides the
+    // canonical keys and which flags exist; the client only orders them.
+    readonly property var flagList: {
         var out = []
-        for (var i = 1; i < argv.length; i++) {
-            var tok = argv[i]
-            if (!/^-(?!\d)/.test(tok)) continue
-            var key = tok.replace(/^-+/, "")
-            var value = ""
-            if (i + 1 < argv.length && !/^-(?!\d)/.test(argv[i + 1])) {
-                value = argv[i + 1]
-                i++
-            }
-            out.push({ key: key, value: value })
-        }
+        var f = card.flags || {}
+        for (var k in f) out.push({ key: k, value: f[k] })
         out.sort(function(a, b) { return a.key.localeCompare(b.key) })
         return out
     }
+    readonly property int flagCount: flagList.length
 
     Layout.fillWidth: true
     color: "#1a1f25"
@@ -141,17 +136,19 @@ Rectangle {
             font.pointSize: 8
             wrapMode: Text.Wrap
         }
-        // CLI flags as a wrapping key/value table, sorted alphabetically --
-        // only shown when argv was supplied (llama.cpp/vllm); falls back to
-        // the raw cmdline text otherwise (e.g. the trivial "ollama serve").
+        // CLI flags as a wrapping key/value table, rendered straight from the
+        // daemon-parsed task.flags dict (sorted here for stable display only;
+        // the daemon owns canonicalization). A valueless flag carries null and
+        // renders "on". Falls back to the raw cmdline text when there are no
+        // flags (e.g. the trivial "ollama serve").
         Flow {
             Layout.fillWidth: true
             Layout.topMargin: 2
-            visible: card.argv.length > 0
+            visible: flagCount > 0
             spacing: 5
 
             Repeater {
-                model: card.flags
+                model: card.flagList
                 delegate: Row {
                     spacing: 4
                     Text {
@@ -161,7 +158,8 @@ Rectangle {
                         font.family: "monospace"
                     }
                     Text {
-                        text: modelData.value.length > 0 ? modelData.value : "on"
+                        text: (modelData.value === null || modelData.value === undefined
+                               || modelData.value === "") ? "on" : modelData.value
                         color: "#c8ccd2"
                         font.pointSize: 7
                         font.family: "monospace"
@@ -172,7 +170,7 @@ Rectangle {
 
         Text {
             Layout.fillWidth: true
-            visible: card.cmdline.length > 0 && card.argv.length === 0
+            visible: card.cmdline.length > 0 && flagCount === 0
             text: card.cmdline
             color: "#6a7078"
             font.pointSize: 7

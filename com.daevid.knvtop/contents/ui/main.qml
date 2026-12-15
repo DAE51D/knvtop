@@ -714,6 +714,9 @@ PlasmoidItem {
                                   + "   pid: " + modelData.pid
                         cmdline: modelData.process.cmdline || ""
                         argv: modelData.process.argv || []
+                        // The daemon-parsed flags dict (canonical keys +
+                        // argv spelling); the card renders it directly.
+                        flags: modelData.task.flags || {}
                     }
                 }
 
@@ -744,6 +747,7 @@ PlasmoidItem {
         gpu: root.gpu
         sys: root.sys
         npu: root.npu
+        tasks: root.tasks
         ollamaModels: root.ollamaModels
     }
 
