@@ -48,8 +48,11 @@ KCM.SimpleKCM {
                     if (procs[i].user) seen[procs[i].user] = true
                 }
                 var llm = s.llm || {}
-                ["llama", "ollama", "vllm", "sglang", "tgi", "flm", "lemonade", "other"].forEach(function(kind) {
-                    (llm[kind] || []).forEach(function(e) {
+                // Every engine key, including ones a future daemon adds;
+                // ollama_models is the loaded-model list, not processes.
+                Object.keys(llm).forEach(function(kind) {
+                    if (kind === "ollama_models" || !Array.isArray(llm[kind])) return
+                    llm[kind].forEach(function(e) {
                         if (e.user) seen[e.user] = true
                     })
                 })

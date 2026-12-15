@@ -719,8 +719,8 @@ PlasmoidItem {
                               : modelData.kind === "flm"
                                     ? "FastFlowLM" + (modelData.model ? "  [" + modelData.model + "]" : "")
                               : modelData.kind === "lemonade"
-                                    ? "Lemonade" + (modelData.backend || modelData.model || modelData.name
-                                        ? "  [" + (modelData.backend || modelData.model || modelData.name) + "]"
+                                    ? "Lemonade" + (modelData.model || modelData.backend || modelData.name
+                                        ? "  [" + (modelData.model || modelData.backend || modelData.name) + "]"
                                         : "")
                               : modelData.kind === "other"
                                     ? "Other AI" + (modelData.model ? "  [" + modelData.model + "]" : "")

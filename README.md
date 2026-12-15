@@ -3,7 +3,7 @@
 A KDE Plasma 6 widget that shows nvtop-style GPU telemetry (utilization,
 memory, temperature, power, plus CPU%, and the NPU where there is one) as a compact multi-line graph in the
 panel, expanding into a detail popup with per-process cards for local LLM
-inference servers (llama.cpp, Ollama, vLLM, SGLang, Hugging Face TGI, and FastFlowLM on the NPU) and — optionally — every
+inference servers (llama.cpp, Ollama, vLLM, SGLang, Hugging Face TGI, FastFlowLM on the NPU, Lemonade-managed backends, and a grey catch-all for engines it has not heard of) and — optionally — every
 GPU-using process on the system, filterable by user and engine type.
 
 Tested on an AMD APU with unified memory (Strix Halo / Radeon 8060S). The
@@ -63,9 +63,10 @@ For an AI-assisted installation, point your coding agent at the [knvtop install 
 - **System** (RAM/swap/load/CPU%): `/proc/meminfo`, `/proc/loadavg`,
   `/proc/stat` (CPU% is a delta between consecutive samples).
 - **LLM processes**: `/proc/*/cmdline` recognizes llama.cpp, Ollama, vLLM,
-  SGLang, Hugging Face TGI, and FastFlowLM (NPU) launchers; Ollama's loaded-model list comes
-  from its `/api/ps` HTTP endpoint. Desktop clients such as VS Code are not
-  treated as model processes.
+  SGLang, Hugging Face TGI, FastFlowLM (NPU) and Lemonade-managed backends; any process with a
+  model file or a standard model flag in its argv shows as a grey "Other AI" card, as does any
+  engine key a newer daemon adds (false positives are accepted over missed engines). Ollama's
+  loaded-model list comes from its `/api/ps` HTTP endpoint.
 - **Generic GPU process list** (the "AI/LLM processes only" checkbox, off):
   every process's `/proc/<pid>/fdinfo` is scanned for open DRM client file
   descriptors — the same mechanism nvtop itself uses. Which `drm-engine-*`
