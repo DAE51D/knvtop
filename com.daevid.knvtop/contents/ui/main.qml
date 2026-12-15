@@ -28,25 +28,26 @@ PlasmoidItem {
     property var npu: null
     readonly property bool hasNpu: !!(npu && npu.present)
     readonly property bool npuReadable: hasNpu && !!npu.readable
-    property var llama: []
-    property var ollama: []
-    property var vllm: []
-    property var sglang: []
-    property var tgi: []
-    property var flm: []
-    property var lemonade: []
-    property var other: []
-    // Engine keys this widget does not know yet (a future daemon adding one):
-    // key -> entry list. Rendered as grey generic cards, never dropped.
-    property var extraEngines: ({})
+    // Schema 2: one `tasks` array of nested cards (process/gpu/task/style).
+    // The daemon decides category, title, color and parsed flags -- this
+    // widget is a verbatim renderer and holds zero classification or title
+    // logic; the daemon's order is authoritative and is never re-sorted.
+    property var tasks: []
     property var ollamaModels: []
-    property var gpuProcs: []
+    // Non-empty when the daemon's sample.schema is not 2: an older (or newer)
+    // service speaks a different wire format. The banner says "update
+    // nvstats-service"; the rest of the panel keeps rendering whatever the
+    // sample does carry.
+    property string schemaError: ""
     property string currentUser: ""
     property bool canKillAll: false
 
-    function matchesFilters(entry) {
+    // View-preference filters (user/type), applied on top of the daemon's
+    // task list. The daemon owns classification; these only narrow what this
+    // widget shows. `t` is one schema-2 task card.
+    function matchesFilters(t) {
         var user = Plasmoid.configuration.filterUser
-        if (user && user !== "All Users" && entry.user !== user) return false
+        if (user && user !== "All Users" && t.process.user !== user) return false
         // Type filter: with every box checked (the default) nothing is filtered.
         // Otherwise an entry must match at least one checked type. Without an NPU
         // the NPU box doesn't exist, so it counts as checked.
@@ -54,67 +55,23 @@ PlasmoidItem {
         var wantCompute = Plasmoid.configuration.filterCompute
         var wantNpu = Plasmoid.configuration.filterNpu || !root.hasNpu
         if (!(wantGraphic && wantCompute && wantNpu)) {
-            var t = entry.type || []
-            var ok = (wantGraphic && t.indexOf("graphic") !== -1)
-                  || (wantCompute && t.indexOf("compute") !== -1)
-                  || (wantNpu && root.hasNpu && t.indexOf("npu") !== -1)
+            var types = (t.gpu && t.gpu.types) || []
+            var ok = (wantGraphic && types.indexOf("graphic") !== -1)
+                  || (wantCompute && types.indexOf("compute") !== -1)
+                  || (wantNpu && root.hasNpu && types.indexOf("npu") !== -1)
             if (!ok) return false
         }
         return true
     }
 
-    // ONE process list, not two separate views: every GPU-touching process
-    // (gpuProcs) merged by pid with the recognized-by-name LLM entries
-    // (llama/ollama/vllm/SGLang/TGI), which may not even show up in gpuProcs at all
-    // (e.g. a pure HTTP router in front of the real GPU workers has no
-    // open DRM fd of its own). "AI/LLM processes only" narrows this one
-    // list down to entries with a recognized kind; it does not switch to
-    // a different, disjoint list.
-    readonly property var unifiedProcs: {
-        var byPid = {}
-        for (var i = 0; i < root.gpuProcs.length; i++) {
-            var g = root.gpuProcs[i]
-            byPid[g.pid] = Object.assign({ kind: null }, g)
-        }
-        function layer(list, kind) {
-            for (var j = 0; j < list.length; j++) {
-                var e = list[j]
-                byPid[e.pid] = Object.assign({}, byPid[e.pid] || {}, e, { kind: kind })
-            }
-        }
-        layer(root.llama.filter(function(l) { return l.model }), "llama")
-        layer(root.ollama, "ollama")
-        layer(root.vllm.filter(function(v) { return v.model }), "vllm")
-        layer(root.sglang.filter(function(s) { return s.model }), "sglang")
-        layer(root.tgi.filter(function(t) { return t.model }), "tgi")
-        layer(root.flm.filter(function(f) { return f.model }), "flm")
-        // Lemonade: the lemond gateway card and its backend children carry a
-        // backend name instead of a model file, so no model filter here.
-        layer(root.lemonade, "lemonade")
-        layer(root.other.filter(function(o) { return o.model }), "other")
-        // Unknown engine keys pass through with the raw key as their kind.
-        var extraKinds = Object.keys(root.extraEngines)
-        for (var x = 0; x < extraKinds.length; x++) {
-            layer(root.extraEngines[extraKinds[x]], extraKinds[x])
-        }
-        var out = []
-        for (var pid in byPid) out.push(byPid[pid])
-        return out
-    }
-
-    readonly property var visibleProcs: {
-        var list = root.unifiedProcs
+    // The rendered list: the daemon's task cards, in the daemon's order, with
+    // the view-preference filters applied. "AI/LLM processes only" narrows to
+    // the llm category; it does not switch to a different list.
+    readonly property var visibleTasks: {
+        var list = root.tasks
         if (Plasmoid.configuration.llmOnly)
-            list = list.filter(function(p) { return p.kind !== null })
-        list = list.filter(root.matchesFilters)
-        // Stable order is what keeps cards from shuffling under a scroll:
-        // this list is rebuilt from scratch every poll tick (a fresh
-        // /proc scan, JS object key order isn't a reliable proxy for
-        // "same as last tick"), so without an explicit sort the Repeater
-        // sees a different-looking array each second even when the same
-        // processes are still running.
-        list.sort(function(a, b) { return a.pid - b.pid })
-        return list
+            list = list.filter(function(t) { return t.task.category === "llm" })
+        return list.filter(root.matchesFilters)
     }
 
     readonly property int windowSize: 21
@@ -154,11 +111,26 @@ PlasmoidItem {
         return Number(v).toFixed(digits === undefined ? 0 : digits) + (suffix || "");
     }
 
+    // One "   label: value" segment of the task-card subtitle, from the
+    // daemon-parsed task.flags dict (canonical keys: ctx-size, parallel,
+    // n-gpu-layers, plus every other flag's literal argv spelling). Absent
+    // or valueless flags render nothing / "on" respectively. `t` is one
+    // schema-2 task card.
+    function flagText(t, key, label) {
+        var v = (t.task.flags || {})[key];
+        if (v === undefined) return "";
+        if (v === null || v === "") return "   " + label + ": on";
+        return "   " + label + ": " + v;
+    }
+
     // "   device: NPU|GPU", only on hosts that have an NPU (otherwise nothing,
-    // so GPU-only setups stay uncluttered).
-    function deviceTag(entry) {
+    // so GPU-only setups stay uncluttered). Which device a card runs on comes
+    // from the daemon's gpu.types list -- not from any engine classification
+    // here. `t` is one schema-2 task card.
+    function deviceTag(t) {
         if (!root.hasNpu) return "";
-        var onNpu = entry.kind === "flm" || (entry.type && entry.type.indexOf("npu") !== -1);
+        var types = (t.gpu && t.gpu.types) || [];
+        var onNpu = types.indexOf("npu") !== -1;
         return "   device: " + (onNpu ? "NPU" : "GPU");
     }
 
@@ -188,28 +160,16 @@ PlasmoidItem {
         if (s.gpu) gpu = s.gpu;
         if (s.sys) sys = s.sys;
         npu = s.npu || null;
-        if (s.llm) {
-            llama = s.llm.llama || [];
-            ollama = s.llm.ollama || [];
-            vllm = s.llm.vllm || [];
-            sglang = s.llm.sglang || [];
-            tgi = s.llm.tgi || [];
-            flm = s.llm.flm || [];
-            lemonade = s.llm.lemonade || [];
-            other = s.llm.other || [];
-            ollamaModels = s.llm.ollama_models || [];
-            // Collect engine keys this widget does not know yet instead of
-            // dropping them (they render as grey cards via unifiedProcs).
-            var known = ["llama", "ollama", "vllm", "sglang", "tgi", "flm",
-                         "lemonade", "other", "ollama_models"];
-            var extra = {};
-            for (var key in s.llm) {
-                if (known.indexOf(key) === -1 && Array.isArray(s.llm[key]))
-                    extra[key] = s.llm[key];
-            }
-            extraEngines = extra;
-        }
-        gpuProcs = s.gpu_procs || [];
+        // Schema gate: a daemon whose schema isn't 2 speaks a different wire
+        // format (pre-v2 samples carried engine buckets and a flat process
+        // list, not task cards). Banner it and still render whatever the
+        // sample carries -- an older daemon simply has no tasks, so the card
+        // list stays empty behind the notice.
+        schemaError = (s.schema === 2) ? ""
+            : "nvstats-service speaks schema " + (s.schema === undefined ? "?" : s.schema)
+              + " — this knvtop expects schema 2. Update nvstats-service.";
+        tasks = s.tasks || [];
+        ollamaModels = s.ollama_models || [];
         if (s.current_user) currentUser = s.current_user;
         if (s.can_kill_all !== undefined) canKillAll = s.can_kill_all;
         function push(arr, v) {
@@ -560,6 +520,28 @@ PlasmoidItem {
                     }
                 }
 
+                // Schema-mismatch banner: the daemon answered, but with a
+                // sample schema this widget can't fully interpret (e.g. an
+                // older nvstats-service without schema 2 `tasks`). The rings
+                // and stats above still render; the task list may be empty.
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: !root.needsSetup && root.schemaError.length > 0
+                    color: Kirigami.Theme.negativeTextColor
+                    radius: 3
+                    implicitHeight: schemaBannerText.implicitHeight + 12
+                    Text {
+                        id: schemaBannerText
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        text: root.schemaError
+                        color: "#ffffff"
+                        font.pointSize: 8
+                        font.bold: true
+                        wrapMode: Text.Wrap
+                    }
+                }
+
                 ColumnLayout {
                     Layout.fillWidth: true
                     visible: !root.needsSetup
@@ -682,97 +664,66 @@ PlasmoidItem {
                     }
                 }
 
-                // One process list. "AI/LLM processes only" narrows it to
-                // entries with a recognized kind (see root.visibleProcs);
-                // it doesn't switch to a separate, disjoint view -- with it
-                // off you get everything, LLM entries included.
+                // One task-card list. The daemon owns every decision (which
+                // processes are cards, category, title, color, flags) and the
+                // order; the widget only renders. "AI/LLM processes only"
+                // narrows it by task.category (see root.visibleTasks) -- it
+                // doesn't switch to a separate, disjoint view.
                 Repeater {
-                    model: root.visibleProcs
+                    model: root.visibleTasks
                     delegate: LlmCard {
-                        titleColor: modelData.kind === "llama" ? "#4d9fff"
-                                  : modelData.kind === "ollama" ? "#e8c33a"
-                                  : modelData.kind === "vllm" ? "#b07fe8"
-                                  : modelData.kind === "sglang" ? "#3ddc84"
-                                  : modelData.kind === "tgi" ? "#ff8c42"
-                                  : modelData.kind === "flm" ? "#ec60a0"
-                                  : modelData.kind === "lemonade" ? "#d8e34b"
-                                  // Every other engine kind (other, and any
-                                  // unknown key from a future daemon) is grey;
-                                  // only plain GPU processes (kind null) keep
-                                  // the theme color.
-                                  : modelData.kind === null ? Kirigami.Theme.positiveTextColor
-                                  : "#9aa0a6"
-                        // pid/port/model filename are already in the gray
-                        // cmdline/flags text below for llama/vllm, so
-                        // they're dropped from the bold title there; pid
-                        // moves into the subtitle instead, de-emphasized
-                        title: modelData.kind === "llama"
-                                   ? "llama.cpp" + (modelData.alias ? "  [" + modelData.alias + "]" : "")
-                             : modelData.kind === "ollama"
-                                   ? "ollama" + (modelData.subcmd ? "  " + modelData.subcmd : "")
-                              : modelData.kind === "vllm"
-                                    ? "vllm" + (modelData.model ? "  [" + modelData.model + "]" : "")
-                              : modelData.kind === "sglang"
-                                    ? "SGLang" + (modelData.model ? "  [" + modelData.model + "]" : "")
-                              : modelData.kind === "tgi"
-                                    ? "Hugging Face TGI" + (modelData.model ? "  [" + modelData.model + "]" : "")
-                              : modelData.kind === "flm"
-                                    ? "FastFlowLM" + (modelData.model ? "  [" + modelData.model + "]" : "")
-                              : modelData.kind === "lemonade"
-                                    ? "Lemonade" + (modelData.model || modelData.backend || modelData.name
-                                        ? "  [" + (modelData.model || modelData.backend || modelData.name) + "]"
-                                        : "")
-                              : modelData.kind === "other"
-                                    ? "Other AI" + (modelData.model ? "  [" + modelData.model + "]" : "")
-                              : modelData.name || modelData.kind
+                        // Accent straight from the daemon's style group;
+                        // null (plain GPU cards) takes the theme default.
+                        titleColor: modelData.style.color || Kirigami.Theme.positiveTextColor
+                        // The daemon-resolved header, rendered verbatim --
+                        // no client title math of any kind.
+                        title: modelData.task.title
                         pid: modelData.pid
                         // Show the kill button if we have passwordless sudo
                         // (can kill any user's process), or if this process
                         // is owned by the same user as the knvtop service.
-                        killable: root.canKillAll || modelData.user === root.currentUser
+                        killable: root.canKillAll || modelData.process.user === root.currentUser
                         onKillRequested: (p) => root.killProcess(p)
                         // Restart = `systemctl restart` on the service that
-                        // owns this pid (modelData.unit, "system:x.service"
+                        // owns this pid (process.unit, "system:x.service"
                         // or "user:x.service"; null when it isn't in one).
                         // System units need the service's passwordless sudo.
-                        unit: modelData.unit ? modelData.unit.split(":")[1] : ""
-                        restartable: !!modelData.unit
-                                     && (modelData.unit.indexOf("user:") === 0 || root.canKillAll)
+                        unit: modelData.process.unit ? modelData.process.unit.split(":")[1] : ""
+                        restartable: !!modelData.process.unit
+                                     && (modelData.process.unit.indexOf("user:") === 0 || root.canKillAll)
                         onRestartRequested: (p) => root.restartProcess(p)
-                        device: (root.hasNpu && (modelData.kind === "flm" || (modelData.type && modelData.type.indexOf("npu") !== -1))) ? "NPU" : "GPU"
-                        gpuPct: modelData.gpu_pct
-                        vramKb: modelData.vram_kb
-                        cpuPct: modelData.cpu_pct
-                        hostMemKb: modelData.rss_kb
-                        subtitle: modelData.kind === "llama"
-                                      ? "user: " + (modelData.user || "N/A")
-                                        + root.deviceTag(modelData)
-                                        + "   ngl: " + (modelData.ngl || "N/A")
-                                        + "   ctx: " + (modelData.ctx || "N/A")
-                                        + "   parallel: " + (modelData.parallel || "N/A")
-                                        + "   threads: " + (modelData.threads || "N/A")
-                                        + "   pid: " + modelData.pid
-                                   : modelData.kind === "ollama" || modelData.kind === "vllm"
-                                      || modelData.kind === "sglang" || modelData.kind === "tgi" || modelData.kind === "flm"
-                                      || modelData.kind === "lemonade" || modelData.kind === "other"
-                                      ? "user: " + (modelData.user || "N/A")
-                                        + root.deviceTag(modelData)
-                                        + "   pid: " + modelData.pid
-                                  : "user: " + modelData.user
-                                    + "   type: " + (modelData.type && modelData.type.length ? modelData.type.join("+") : "N/A")
-                                    + root.deviceTag(modelData)
-                                    + "   pid: " + modelData.pid
-                        cmdline: modelData.kind === "ollama" ? modelData.cmdline : ""
-                        argv: modelData.argv || []
+                        device: (root.hasNpu && modelData.gpu && (modelData.gpu.types || []).indexOf("npu") !== -1) ? "NPU" : "GPU"
+                        gpuPct: modelData.gpu ? modelData.gpu.pct : null
+                        vramKb: modelData.gpu ? modelData.gpu.vram_kb : null
+                        cpuPct: modelData.process.cpu_pct
+                        hostMemKb: modelData.process.rss_kb
+                        // Subtitle from the card's own fields: user + device
+                        // tag always; then the daemon-resolved port and the
+                        // runtime knobs the daemon lifted out of argv
+                        // (task.flags: canonical ctx-size / parallel /
+                        // n-gpu-layers; a valueless flag shows "on"), then
+                        // threads and pid.
+                        subtitle: "user: " + (modelData.process.user || "N/A")
+                                  + root.deviceTag(modelData)
+                                  + (modelData.task.port ? "   port: " + modelData.task.port : "")
+                                  + root.flagText(modelData, "ctx-size", "ctx")
+                                  + root.flagText(modelData, "parallel", "parallel")
+                                  + root.flagText(modelData, "n-gpu-layers", "ngl")
+                                  + (modelData.process.threads !== null && modelData.process.threads !== undefined
+                                     ? "   threads: " + modelData.process.threads : "")
+                                  + "   pid: " + modelData.pid
+                        cmdline: modelData.process.cmdline || ""
+                        argv: modelData.process.argv || []
                     }
                 }
 
-                // ollama — one card per loaded model, same treatment as
-                // llama.cpp/vllm (ollama doesn't expose CLI flags per model,
+                // ollama — one card per loaded model, same treatment as the
+                // process cards (ollama doesn't expose CLI flags per model,
                 // so the subtitle carries the equivalent info instead).
-                // Not a "process" (no PID), so it sits outside unifiedProcs
-                // and isn't affected by the checkbox or User/Type filters
-                // -- always shown alongside whichever process view is up.
+                // This is the separate top-level `ollama_models` inventory,
+                // not a process (no PID), so it sits outside the task list
+                // and isn't affected by the checkbox or the User/Type
+                // filters -- always shown alongside the process view.
                 Repeater {
                     model: root.ollamaModels
                     delegate: LlmCard {
@@ -793,8 +744,6 @@ PlasmoidItem {
         gpu: root.gpu
         sys: root.sys
         npu: root.npu
-        flm: root.flm
-        llama: root.llama
         ollamaModels: root.ollamaModels
     }
 
