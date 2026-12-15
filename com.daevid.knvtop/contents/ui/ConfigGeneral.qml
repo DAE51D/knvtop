@@ -42,20 +42,14 @@ KCM.SimpleKCM {
             try {
                 var s = JSON.parse(reply.values[0])
                 page.hasNpu = !!(s.npu && s.npu.present)
+                // Schema 2: one `tasks` array; each task nests a process card
+                // with the user that owns it.
                 var seen = {}
-                var procs = s.gpu_procs || []
-                for (var i = 0; i < procs.length; i++) {
-                    if (procs[i].user) seen[procs[i].user] = true
+                var tasks = s.tasks || []
+                for (var i = 0; i < tasks.length; i++) {
+                    var proc = tasks[i].process
+                    if (proc && proc.user) seen[proc.user] = true
                 }
-                var llm = s.llm || {}
-                // Every engine key, including ones a future daemon adds;
-                // ollama_models is the loaded-model list, not processes.
-                Object.keys(llm).forEach(function(kind) {
-                    if (kind === "ollama_models" || !Array.isArray(llm[kind])) return
-                    llm[kind].forEach(function(e) {
-                        if (e.user) seen[e.user] = true
-                    })
-                })
                 page.knownUsers = Object.keys(seen).sort()
             } catch (e) {
                 // leave knownUsers as-is on a malformed/partial reply
