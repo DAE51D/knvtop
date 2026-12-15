@@ -30,7 +30,7 @@ Project-specific:
   what is published on the KDE Store (https://www.opendesktop.org/p/2370069/)
   and the GitHub release.
   - Published so far: 1.0.0, 1.1.0, 1.1.1, 1.2.0, 1.3.0 (1.3.0 is the nvstats-service
-    rewrite). **Current tree: 1.4.0** (NPU support, smooth graphs, new tooltip).
+    rewrite). **Current tree: 2.0.0** (unified task cards, schema 2).
   - When preparing a release, bump `Version` (minor for features, patch for
     fix-only), add a changelog entry to `STORE_LISTING.md`, and update the README.
     Never reuse a number that is already published; if unsure, ask.
