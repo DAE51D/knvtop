@@ -61,8 +61,9 @@ onvtop OpenChamber extension, so users do not need to install both clients.
 The widget shows setup instructions directly in the popup if it isn't
 running yet. Install instructions: https://github.com/DAE51D/nvstats-service
 
-Version 1.3.0 is a breaking backend update. Version 1.2.0 uses the retired
-com.daevid.knvtop D-Bus API; 1.3.0 uses nvstats-service and
+Version 2.0.0 is a breaking backend update: it requires nvstats-service
+2.0.0 or newer (schema 2). Version 1.3.0 was also a breaking update — 1.2.0
+uses the retired com.daevid.knvtop D-Bus API; 1.3.0 uses nvstats-service and
 com.daevid.nvstats. Upgrade the service and widget together. No compatibility
 alias is provided.
 
@@ -71,6 +72,25 @@ https://github.com/DAE51D/knvtop
 ---
 
 ## Changelog (paste into the "Changelog" field when uploading a release)
+
+2.0.0 — UNIFIED TASK CARDS (schema 2):
+
+---
+- BREAKING: knvtop 2.0.0 requires nvstats-service 2.0.0 or newer. The daemon
+  now publishes one schema-2 `tasks` array (replacing the old `llm` engine
+  buckets and `gpu_procs`); a 2.0.0 client shows an "upgrade nvstats-service"
+  banner against an older daemon instead of rendering an empty list. Upgrade
+  the service and the widget together; there is no compatibility alias.
+  Install the daemon: https://github.com/DAE51D/nvstats-service
+- The daemon now owns every card: category, title, color, flags, model merge
+  and secret redaction are all resolved server-side, so the widget is a thin
+  renderer and a new engine, flag or category needs no widget update.
+- Cards show the daemon's parsed runtime flags and a short one-line command
+  summary instead of the raw argv, and agent-harness plumbing flags
+  (--settings, --allowedTools, ...) are filtered out, so the cards stay about
+  the model.
+- Same kill/restart controls, NPU support and two-click safety as 1.4.0.
+---
 
 1.4.0 — NPU SUPPORT, SMOOTHER GRAPHS, NEW TOOLTIP:
 
