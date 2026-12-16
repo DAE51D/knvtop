@@ -113,13 +113,14 @@ PlasmoidItem {
 
     // One "   label: value" segment of the task-card subtitle, from the
     // daemon-parsed task.flags dict (canonical keys: ctx-size, parallel,
-    // n-gpu-layers, plus every other flag's literal argv spelling). Absent
-    // or valueless flags render nothing / "on" respectively. `t` is one
-    // schema-2 task card.
+    // n-gpu-layers, plus every other flag's literal argv spelling). An absent
+    // flag renders nothing; a valueless flag (daemon null) renders "on"; an
+    // explicit empty value (daemon "") renders the value as-is (empty), not
+    // "on" -- they are distinct configurations. `t` is one schema-2 task card.
     function flagText(t, key, label) {
         var v = (t.task.flags || {})[key];
         if (v === undefined) return "";
-        if (v === null || v === "") return "   " + label + ": on";
+        if (v === null) return "   " + label + ": on";
         return "   " + label + ": " + v;
     }
 
@@ -712,8 +713,16 @@ PlasmoidItem {
                                   + (modelData.process.threads !== null && modelData.process.threads !== undefined
                                      ? "   threads: " + modelData.process.threads : "")
                                   + "   pid: " + modelData.pid
-                        cmdline: modelData.process.cmdline || ""
+                        // The daemon's short one-line command summary (exe +
+                        // first real arg, capped) -- NOT the full argv, which
+                        // for an agent harness is a wall of MCP tool names.
+                        // Falls back to the full cmdline for an older daemon
+                        // that predates cmdline_summary.
+                        cmdline: modelData.process.cmdline_summary || modelData.process.cmdline || ""
                         argv: modelData.process.argv || []
+                        // The daemon-parsed flags dict (canonical keys +
+                        // argv spelling); the card renders it directly.
+                        flags: modelData.task.flags || {}
                     }
                 }
 
@@ -744,6 +753,7 @@ PlasmoidItem {
         gpu: root.gpu
         sys: root.sys
         npu: root.npu
+        tasks: root.tasks
         ollamaModels: root.ollamaModels
     }
 
