@@ -713,7 +713,12 @@ PlasmoidItem {
                                   + (modelData.process.threads !== null && modelData.process.threads !== undefined
                                      ? "   threads: " + modelData.process.threads : "")
                                   + "   pid: " + modelData.pid
-                        cmdline: modelData.process.cmdline || ""
+                        // The daemon's short one-line command summary (exe +
+                        // first real arg, capped) -- NOT the full argv, which
+                        // for an agent harness is a wall of MCP tool names.
+                        // Falls back to the full cmdline for an older daemon
+                        // that predates cmdline_summary.
+                        cmdline: modelData.process.cmdline_summary || modelData.process.cmdline || ""
                         argv: modelData.process.argv || []
                         // The daemon-parsed flags dict (canonical keys +
                         // argv spelling); the card renders it directly.
